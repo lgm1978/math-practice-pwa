@@ -1,0 +1,22 @@
+{
+  "name": "运算练习出题系统",
+  "short_name": "运算练习",
+  "description": "随机生成加减乘除练习，支持填空、答案与A4打印。",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ],
+  "scope": "./"
+}

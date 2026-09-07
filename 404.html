@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>运算练习出题系统</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#ffffff">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root { --border:#cfcfcf; --bg:#f7f7f7; --text:#111; }
+* { box-sizing:border-box; }
+body { margin:0; font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif; color:var(--text); background:#fff; }
+.app { max-width:900px; margin:0 auto; padding:18px; }
+h2 { text-align:center; margin:6px 0 2px; font-size:28px; }
+.version { text-align:center; margin-bottom:14px; color:#555; }
+.panel { border:1px solid var(--border); padding:14px; margin:10px 0; border-radius:8px; }
+.panel h3 { margin:0 0 10px; font-size:18px; }
+.ops { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; }
+.opbox { background:#fafafa; padding:10px; border-radius:6px; text-align:center; }
+.opbox input[type=number] { width:65px; }
+.twocol { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+.row { display:flex; align-items:center; gap:8px; margin:9px 0; }
+.row label { min-width:90px; }
+input, select, button { font:inherit; }
+input[type=number], select { padding:6px 8px; border:1px solid #bbb; border-radius:5px; }
+.actions { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin:16px 0; }
+button { padding:10px 18px; border:1px solid #999; background:#fff; border-radius:7px; cursor:pointer; }
+button.primary { background:#111; color:#fff; border-color:#111; }
+#status { text-align:center; color:#444; margin-bottom:12px; }
+.install-note { font-size:13px; color:#666; line-height:1.5; background:#fafafa; padding:10px 12px; border-radius:6px; }
+
+#output { background:#eee; padding:18px 0; }
+.paper {
+  width:210mm;
+  height:297mm;
+  margin:0 auto 12px;
+  background:white;
+  padding:11mm 12mm 11mm;
+  position:relative;
+  page-break-after:always;
+  break-after:page;
+  overflow:hidden;
+}
+.paper:last-child { page-break-after:auto; break-after:auto; }
+.paper h1 {
+  text-align:center;
+  font-family:"SimSun","Songti SC","STSong",serif;
+  font-size:18pt;
+  font-weight:700;
+  margin:0 0 4mm;
+}
+.meta {
+  text-align:center;
+  font-family:"SimSun","Songti SC","STSong",serif;
+  font-size:11.5pt;
+  margin-bottom:5mm;
+  white-space:nowrap;
+}
+.qgrid {
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  grid-auto-flow:column;
+  grid-template-rows:repeat(25, 1fr);
+  column-gap:6mm;
+  height:242mm;
+  font-family:"SimSun","Songti SC","STSong",serif;
+  font-size:13pt;
+  line-height:1.95;
+}
+.q {
+  white-space:nowrap;
+  display:flex;
+  align-items:center;
+}
+.stats {
+  position:absolute;
+  left:12mm; right:12mm; bottom:7mm;
+  text-align:left;
+  font-family:"SimSun","Songti SC","STSong",serif;
+  font-size:9pt;
+}
+
+.help {
+  display:none;
+  position:fixed;
+  inset:0;
+  background:rgba(0,0,0,.45);
+  z-index:9999;
+  padding:18px;
+}
+.help.show { display:flex; align-items:center; justify-content:center; }
+.help-card {
+  background:#fff;
+  max-width:430px;
+  width:100%;
+  border-radius:12px;
+  padding:18px;
+  box-shadow:0 8px 30px rgba(0,0,0,.2);
+}
+.help-card h3 { margin-top:0; }
+.help-card p { line-height:1.65; margin:8px 0; }
+.help-card button { width:100%; margin-top:10px; }
+
+@media (max-width:720px) {
+  .ops { grid-template-columns:repeat(2,1fr); }
+  .twocol { grid-template-columns:1fr; }
+  .app { padding:12px; }
+  h2 { font-size:24px; }
+  #output { overflow-x:auto; }
+}
+@media print {
+  @page { size:A4 portrait; margin:0; }
+  body { background:white; }
+  .app, .help { display:none !important; }
+  #output { background:white; padding:0; }
+  .paper { margin:0; box-shadow:none; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <h2>运算练习出题系统</h2>
+  <div class="version">PWA V1.1 · 基于 Windows V3.1.6 稳定版</div>
+
+  <div class="panel">
+    <h3>选择类别与占比</h3>
+    <div class="ops">
+      <div class="opbox"><label><input id="op-add" type="checkbox" checked> 加法</label><br><input id="w-add" type="number" value="25" min="0"> %</div>
+      <div class="opbox"><label><input id="op-sub" type="checkbox" checked> 减法</label><br><input id="w-sub" type="number" value="25" min="0"> %</div>
+      <div class="opbox"><label><input id="op-mul" type="checkbox" checked> 乘法</label><br><input id="w-mul" type="number" value="25" min="0"> %</div>
+      <div class="opbox"><label><input id="op-div" type="checkbox" checked> 除法</label><br><input id="w-div" type="number" value="25" min="0"> %</div>
+    </div>
+  </div>
+
+  <div class="twocol">
+    <div class="panel">
+      <h3>难度与题量</h3>
+      <div class="row"><label>数值范围：</label><select id="maxN"><option>20</option><option>50</option><option selected>100</option><option>200</option><option>500</option><option>1000</option></select></div>
+      <div class="row"><label>每套题数：</label><select id="count"><option>20</option><option>40</option><option>50</option><option>60</option><option>80</option><option selected>100</option></select></div>
+      <div class="row"><label>生成套数：</label>
+        <select id="setCount">
+          <option selected>1</option><option>2</option><option>3</option><option>5</option><option>10</option>
+          <option>20</option><option>50</option><option>100</option>
+        </select>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>题型选项</h3>
+      <div class="row"><label>填空占比：</label><input id="fillRatio" type="number" value="20" min="0" max="100"> %</div>
+      <div class="row"><label><input id="noRepeat" type="checkbox" checked> 同一套题不重复</label></div>
+      <div class="row"><label><input id="answers" type="checkbox" checked> 同时生成答案页</label></div>
+    </div>
+  </div>
+
+  <div class="install-note">
+    每次点击“生成试题”或“重新出题”都会重新随机生成，不会固定重复。50/100套建议在电脑上生成。
+  </div>
+
+  <div class="actions">
+    <button id="generateBtn" class="primary">生成试题</button>
+    <button id="regenBtn">重新出题</button>
+    <button id="printBtn">打印 / 保存为 PDF</button>
+  </div>
+  <div id="status">就绪</div>
+</div>
+
+<div id="output"></div>
+
+<div id="mobilePrintHelp" class="help">
+  <div class="help-card">
+    <h3>手机打印 / 保存 PDF</h3>
+    <p>部分手机浏览器（尤其 QQ 浏览器）不会响应网页里的“打印”按钮。</p>
+    <p><b>华为手机建议：</b>优先用华为浏览器、Chrome 或 Edge 打开；然后使用浏览器菜单中的“分享 / 打印 / 保存为 PDF”。</p>
+    <p>如果当前是 QQ 浏览器，可选择“用其他浏览器打开”后再打印。</p>
+    <p>PWA 安装到主屏幕后仍可正常生成题目；真正打印时使用系统浏览器的打印功能最稳。</p>
+    <button id="closeHelp">知道了</button>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
