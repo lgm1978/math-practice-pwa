@@ -143,7 +143,7 @@ button.primary { background:#111; color:#fff; border-color:#111; }
 <body>
 <div class="app">
   <h2>运算练习出题系统</h2>
-  <div class="version">PWA V1.2.1 · 基于 Windows V3.1.6 稳定版</div>
+  <div class="version">PWA V1.2.2 · 基于 Windows V3.1.6 稳定版</div>
 
   <div class="panel">
     <h3>选择类别与占比</h3>
@@ -176,7 +176,7 @@ button.primary { background:#111; color:#fff; border-color:#111; }
   </div>
 
   <div class="install-note">
-    每次点击“生成试题”或“重新出题”都会重新随机生成。V1.2.1 修正 PDF 下载/分享流程：先生成 PDF，再打开、下载或系统分享。50/100套仍建议在电脑上生成。
+    每次点击“生成试题”或“重新出题”都会重新随机生成。V1.2.2 修正华为/手机浏览器的 Blob PDF 兼容问题：优先使用同站点临时 PDF 地址，再打开、下载或系统分享。50/100套仍建议在电脑上生成。
   </div>
 
   <div class="actions">
@@ -196,6 +196,7 @@ button.primary { background:#111; color:#fff; border-color:#111; }
       <button id="shareReadyBtn">分享 PDF（微信等）</button>
     </div>
     <div id="shareHint" class="share-hint"></div>
+    <div id="browserHint" class="share-hint"></div>
   </div>
 </div>
 
@@ -204,10 +205,10 @@ button.primary { background:#111; color:#fff; border-color:#111; }
 <div id="mobilePrintHelp" class="help">
   <div class="help-card">
     <h3>手机打印与 PDF 分享</h3>
-    <p>V1.2.1 采用更稳的两步流程：先生成真正的 PDF 文件，再从“PDF 已生成”区域打开、下载或分享。</p>
+    <p>V1.2.2 仍采用两步流程，并把“打开/下载 PDF”改为同站点临时地址，减少华为手机对 blob: 临时链接兼容不佳的问题。</p>
     <p><b>推荐：</b>先点“生成 PDF”，看到“PDF 已生成”后，再点“分享 PDF（微信等）”。iPhone 建议 Safari / 主屏幕 PWA；安卓建议 Chrome、Edge 或系统浏览器。</p>
     <p>如果系统分享菜单里出现微信，就可继续选择微信中的“文件传输助手”。是否出现微信由手机系统和微信版本决定。</p>
-    <p>若当前浏览器不支持文件分享，程序会明确提示；此时用“打开 / 预览 PDF”或“下载 PDF”，再从微信发送。</p>
+    <p>如果是在微信内置浏览器中打开，建议点右上角“…”→“在浏览器打开”，再用华为浏览器/Chrome/Edge。微信内置浏览器可能拦截 PDF 下载、Blob 和系统文件分享。</p>
     <button id="closeHelp">知道了</button>
   </div>
 </div>

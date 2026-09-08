@@ -1,16 +1,20 @@
-# 运算练习 PWA V1.2.1
+# 运算练习 PWA V1.2.2
 
-V1.2.1 是 V1.2 的 PDF / 分享修正版。
+V1.2.2 是针对华为/安卓手机 PDF 打开、下载兼容性的修正版。
 
-## 修正内容
-- “生成 PDF”不再立即跳转或强制下载，而是在页面显示“PDF 已生成”
-- 生成后可以分别：
-  - 打开 / 预览 PDF
-  - 下载 PDF
-  - 分享 PDF（微信等）
-- 分享采用“两步式”：先生成 PDF，再点击分享，避免 iPhone / Safari 因用户激活失效而不弹分享菜单
-- 不再在短时间后撤销 PDF 的 Blob URL，减少手机打开空白页的可能
-- 若当前浏览器不支持 PDF 文件分享，会明确提示，不再假装“分享成功”
-- Windows 如果浏览器支持文件分享，会调用系统分享；不支持时可下载后拖到微信文件传输助手
+## 本次修正
+- 不再优先把 `blob:https://...` 当作“打开/下载 PDF”的地址
+- 生成 PDF 后，程序优先把 PDF 暂存在浏览器 Cache Storage
+- “打开 / 预览 PDF”和“下载 PDF”优先使用同站点 HTTPS 临时地址：
+  `https://lgm1978.github.io/math-practice-pwa/generated-pdf/...pdf`
+- Service Worker 会在本机浏览器内返回这个 PDF，因此无需上传 PDF 到 GitHub
+- 若当前环境无法使用 Service Worker，才退回 blob URL
+- 检测到微信内置浏览器时，会提示“在浏览器打开”
+- “分享 PDF”仍直接使用 Web Share API；支持时可选择微信等应用
 
-原有随机出题、A4 四列、13 pt、答案页和 1–100 套功能不变。
+## 重要说明
+`generated-pdf/...pdf` 仍然只是“当前手机/当前浏览器本地缓存中的临时 PDF”，不是公开上传到 GitHub 的永久文件链接。  
+所以它更适合预览、下载和系统分享，不适合把 URL 复制给别人。
+
+正式网址：
+`https://lgm1978.github.io/math-practice-pwa/`

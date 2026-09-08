@@ -1,7 +1,7 @@
 {
   "name": "运算练习出题系统",
   "short_name": "运算练习",
-  "description": "随机生成加减乘除练习，支持答案、A4打印、PDF生成、预览、下载与系统分享。",
+  "description": "随机生成加减乘除练习，支持答案、A4打印、PDF生成、同站点预览下载与系统分享。",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#ffffff",

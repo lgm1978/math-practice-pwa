@@ -133,6 +133,7 @@ let lastOptions = null;
 let cachedPdfBlob = null;
 let cachedPdfName = "";
 let cachedPdfUrl = "";
+let cachedHttpPdfUrl = "";
 
 function invalidatePdfCache() {
   if (cachedPdfUrl) {
@@ -141,10 +142,13 @@ function invalidatePdfCache() {
   cachedPdfBlob = null;
   cachedPdfName = "";
   cachedPdfUrl = "";
+  cachedHttpPdfUrl = "";
   const box = $("pdfReady");
   if (box) box.hidden = true;
   const hint = $("shareHint");
   if (hint) hint.textContent = "";
+  const bh = $("browserHint");
+  if (bh) bh.textContent = "";
 }
 
 function collectOptions() {
@@ -403,7 +407,7 @@ async function makePdfBlob() {
   if (!lastSets.length || !lastOptions) {
     throw new Error("请先生成试题。");
   }
-  if (cachedPdfBlob) { showPdfReady(); return {blob:cachedPdfBlob, name:cachedPdfName}; }
+  if (cachedPdfBlob) { await showPdfReady(); return {blob:cachedPdfBlob, name:cachedPdfName}; }
 
   const totalPages = lastSets.length * (lastOptions.answers ? 2 : 1);
   if (isMobile() && totalPages >= 80) {
@@ -435,9 +439,47 @@ async function makePdfBlob() {
   cachedPdfBlob = buildImagePdf(jpegs, size.width, size.height);
   cachedPdfName = timestampName();
   cachedPdfUrl = URL.createObjectURL(cachedPdfBlob);
-  showPdfReady();
+  await showPdfReady();
   $("status").textContent = `PDF 已生成：${totalPages} 页，约 ${(cachedPdfBlob.size/1024/1024).toFixed(1)} MB。`;
   return {blob:cachedPdfBlob, name:cachedPdfName};
+}
+
+function isWeChatBrowser() {
+  return /MicroMessenger/i.test(navigator.userAgent);
+}
+
+function appBaseUrl() {
+  const p = location.pathname.endsWith("/")
+    ? location.pathname
+    : location.pathname.slice(0, location.pathname.lastIndexOf("/") + 1);
+  return location.origin + p;
+}
+
+async function storePdfAtSameOrigin(blob, name) {
+  // 把 PDF 放到 Cache Storage，由当前作用域的 service worker 直接返回。
+  // 这样“打开/下载”使用的是 https://lgm1978.github.io/.../generated-pdf/xxx.pdf，
+  // 而不是部分华为/内置浏览器不兼容的 blob:https://... 临时链接。
+  if (!("caches" in window) || !("serviceWorker" in navigator)) return "";
+
+  try {
+    await navigator.serviceWorker.ready;
+    const safeName = encodeURIComponent(name);
+    const url = appBaseUrl() + "generated-pdf/" + safeName;
+    const cache = await caches.open("math-practice-generated-pdf-v1");
+    const response = new Response(blob, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `inline; filename*=UTF-8''${safeName}`,
+        "Cache-Control": "no-store"
+      }
+    });
+    await cache.put(url, response);
+    cachedHttpPdfUrl = url;
+    return url;
+  } catch (e) {
+    return "";
+  }
 }
 
 function ensurePdfUrl() {
@@ -446,13 +488,25 @@ function ensurePdfUrl() {
   return cachedPdfUrl;
 }
 
-function showPdfReady() {
+async function showPdfReady() {
   if (!cachedPdfBlob) return;
-  const url = ensurePdfUrl();
+
+  // 优先生成同站点的 HTTPS 临时地址；失败时退回 blob URL
+  const httpUrl = cachedHttpPdfUrl || await storePdfAtSameOrigin(cachedPdfBlob, cachedPdfName);
+  const url = httpUrl || ensurePdfUrl();
+
   $("pdfReady").hidden = false;
   $("pdfInfo").textContent = `${cachedPdfName} · ${(cachedPdfBlob.size/1024/1024).toFixed(1)} MB`;
   $("openPdfLink").href = url;
   $("shareHint").textContent = "";
+
+  if (isWeChatBrowser()) {
+    $("browserHint").textContent = "检测到微信内置浏览器：这里可能无法正常预览/下载 PDF。请点右上角“…”→“在浏览器打开”，再用华为浏览器、Chrome 或 Edge。";
+  } else if (httpUrl) {
+    $("browserHint").textContent = "已使用同站点 HTTPS 临时 PDF 地址，兼容性比 blob: 链接更好。";
+  } else {
+    $("browserHint").textContent = "当前浏览器未启用可用的 Service Worker，已退回 blob: 临时链接。";
+  }
 }
 
 function downloadCachedPdf() {
@@ -460,7 +514,10 @@ function downloadCachedPdf() {
     alert("请先点击“生成 PDF”。");
     return;
   }
-  const url = ensurePdfUrl();
+  if (isWeChatBrowser()) {
+    $("browserHint").textContent = "微信内置浏览器常会阻止 PDF 下载。请点右上角“…”→“在浏览器打开”，再试下载。";
+  }
+  const url = cachedHttpPdfUrl || ensurePdfUrl();
   const a = document.createElement("a");
   a.href = url;
   a.download = cachedPdfName;
@@ -485,7 +542,7 @@ function shareCachedPdf() {
   };
 
   if (!navigator.share) {
-    $("shareHint").textContent = "当前浏览器没有系统文件分享接口。请用“下载 PDF”或“打开 / 预览 PDF”，再从微信发送。";
+    $("shareHint").textContent = isWeChatBrowser() ? "微信内置浏览器没有可用的系统文件分享接口。请点右上角“…”→“在浏览器打开”，再用华为浏览器/Chrome/Edge 分享。" : "当前浏览器没有系统文件分享接口。请用“下载 PDF”或“打开 / 预览 PDF”，再从微信发送。";
     $("status").textContent = "当前浏览器不支持直接分享 PDF 文件。";
     return;
   }
@@ -521,7 +578,6 @@ async function exportPdf() {
   try {
     $("status").textContent = "正在准备 PDF……";
     await makePdfBlob();
-    showPdfReady();
     $("status").textContent = `PDF 已生成：${cachedPdfName}`;
     $("pdfReady").scrollIntoView({behavior:"smooth", block:"center"});
   } catch (e) {
