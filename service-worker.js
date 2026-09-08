@@ -1,5 +1,4 @@
-
-const CACHE = "math-practice-pwa-v1-1";
+const CACHE = "math-practice-pwa-v1-2";
 const ASSETS = [
   "./",
   "./index.html",
@@ -23,7 +22,28 @@ self.addEventListener("activate", event => {
 
 self.addEventListener("fetch", event => {
   if (event.request.method !== "GET") return;
+
+  // 页面优先联网，资源仍可离线缓存；这样 GitHub 更新后更容易及时看到新版本。
+  if (event.request.mode === "navigate") {
+    event.respondWith(
+      fetch(event.request)
+        .then(resp => {
+          const copy = resp.clone();
+          caches.open(CACHE).then(cache => cache.put("./index.html", copy));
+          return resp;
+        })
+        .catch(() => caches.match("./index.html"))
+    );
+    return;
+  }
+
   event.respondWith(
-    caches.match(event.request).then(hit => hit || fetch(event.request).catch(() => caches.match("./index.html")))
+    caches.match(event.request).then(hit =>
+      hit || fetch(event.request).then(resp => {
+        const copy = resp.clone();
+        caches.open(CACHE).then(cache => cache.put(event.request, copy));
+        return resp;
+      })
+    )
   );
 });
