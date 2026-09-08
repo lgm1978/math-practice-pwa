@@ -132,10 +132,19 @@ let lastSets = [];
 let lastOptions = null;
 let cachedPdfBlob = null;
 let cachedPdfName = "";
+let cachedPdfUrl = "";
 
 function invalidatePdfCache() {
+  if (cachedPdfUrl) {
+    try { URL.revokeObjectURL(cachedPdfUrl); } catch(e) {}
+  }
   cachedPdfBlob = null;
   cachedPdfName = "";
+  cachedPdfUrl = "";
+  const box = $("pdfReady");
+  if (box) box.hidden = true;
+  const hint = $("shareHint");
+  if (hint) hint.textContent = "";
 }
 
 function collectOptions() {
@@ -394,7 +403,7 @@ async function makePdfBlob() {
   if (!lastSets.length || !lastOptions) {
     throw new Error("请先生成试题。");
   }
-  if (cachedPdfBlob) return {blob:cachedPdfBlob, name:cachedPdfName};
+  if (cachedPdfBlob) { showPdfReady(); return {blob:cachedPdfBlob, name:cachedPdfName}; }
 
   const totalPages = lastSets.length * (lastOptions.answers ? 2 : 1);
   if (isMobile() && totalPages >= 80) {
@@ -425,81 +434,117 @@ async function makePdfBlob() {
 
   cachedPdfBlob = buildImagePdf(jpegs, size.width, size.height);
   cachedPdfName = timestampName();
+  cachedPdfUrl = URL.createObjectURL(cachedPdfBlob);
+  showPdfReady();
   $("status").textContent = `PDF 已生成：${totalPages} 页，约 ${(cachedPdfBlob.size/1024/1024).toFixed(1)} MB。`;
   return {blob:cachedPdfBlob, name:cachedPdfName};
 }
 
-function downloadBlob(blob, name) {
-  const url = URL.createObjectURL(blob);
+function ensurePdfUrl() {
+  if (!cachedPdfBlob) return "";
+  if (!cachedPdfUrl) cachedPdfUrl = URL.createObjectURL(cachedPdfBlob);
+  return cachedPdfUrl;
+}
+
+function showPdfReady() {
+  if (!cachedPdfBlob) return;
+  const url = ensurePdfUrl();
+  $("pdfReady").hidden = false;
+  $("pdfInfo").textContent = `${cachedPdfName} · ${(cachedPdfBlob.size/1024/1024).toFixed(1)} MB`;
+  $("openPdfLink").href = url;
+  $("shareHint").textContent = "";
+}
+
+function downloadCachedPdf() {
+  if (!cachedPdfBlob) {
+    alert("请先点击“生成 PDF”。");
+    return;
+  }
+  const url = ensurePdfUrl();
   const a = document.createElement("a");
   a.href = url;
-  a.download = name;
+  a.download = cachedPdfName;
+  a.rel = "noopener";
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30000);
+  $("status").textContent = `已请求下载：${cachedPdfName}`;
+}
+
+function shareCachedPdf() {
+  if (!cachedPdfBlob) {
+    alert("请先点击“生成 PDF”，等出现“PDF 已生成”后再分享。");
+    return;
+  }
+
+  const file = new File([cachedPdfBlob], cachedPdfName, {type:"application/pdf"});
+  const shareData = {
+    title: "数学运算练习",
+    text: "数学运算练习 PDF",
+    files: [file]
+  };
+
+  if (!navigator.share) {
+    $("shareHint").textContent = "当前浏览器没有系统文件分享接口。请用“下载 PDF”或“打开 / 预览 PDF”，再从微信发送。";
+    $("status").textContent = "当前浏览器不支持直接分享 PDF 文件。";
+    return;
+  }
+
+  if (navigator.canShare && !navigator.canShare({files:[file]})) {
+    $("shareHint").textContent = "当前浏览器支持普通分享，但不支持直接分享 PDF 文件。请先下载/打开 PDF，再从微信发送。";
+    $("status").textContent = "当前浏览器不支持 PDF 文件分享。";
+    return;
+  }
+
+  // 这里不再先 await 生成 PDF，保证 navigator.share 紧跟用户点击，
+  // 避免 iPhone / Safari 因“用户激活”失效而不弹系统分享菜单。
+  try {
+    const p = navigator.share(shareData);
+    $("status").textContent = "正在打开系统分享菜单……";
+    Promise.resolve(p).then(() => {
+      $("status").textContent = "系统分享菜单已调用。";
+    }).catch(err => {
+      if (err && err.name === "AbortError") {
+        $("status").textContent = "已取消分享。";
+      } else {
+        $("shareHint").textContent = `系统分享没有成功：${err && err.message ? err.message : "当前浏览器不支持该文件分享方式"}。可改用“下载 PDF”。`;
+        $("status").textContent = "分享未成功，可改用下载 PDF。";
+      }
+    });
+  } catch (err) {
+    $("shareHint").textContent = `系统分享没有成功：${err && err.message ? err.message : "当前浏览器不支持该文件分享方式"}。可改用“下载 PDF”。`;
+    $("status").textContent = "分享未成功，可改用下载 PDF。";
+  }
 }
 
 async function exportPdf() {
   try {
-    const {blob, name} = await makePdfBlob();
-    downloadBlob(blob, name);
-    $("status").textContent = `PDF 已生成并开始下载：${name}`;
+    $("status").textContent = "正在准备 PDF……";
+    await makePdfBlob();
+    showPdfReady();
+    $("status").textContent = `PDF 已生成：${cachedPdfName}`;
+    $("pdfReady").scrollIntoView({behavior:"smooth", block:"center"});
   } catch (e) {
     if (e.message !== "已取消生成 PDF。") alert(e.message);
   }
 }
 
-async function sharePdf() {
-  try {
-    if (!lastSets.length) {
-      alert("请先生成试题。");
-      return;
-    }
-
-    // 若PDF尚未生成，先生成。某些 iPhone/Safari 在长时间异步生成后会失去“用户手势”，
-    // 因此生成成功后若不能立即拉起分享，只需再点一次“分享 PDF”即可。
-    const wasCached = !!cachedPdfBlob;
-    const {blob, name} = await makePdfBlob();
-    const file = new File([blob], name, {type:"application/pdf"});
-
-    if (navigator.share && (!navigator.canShare || navigator.canShare({files:[file]}))) {
-      try {
-        await navigator.share({
-          title: "数学运算练习",
-          text: "数学运算练习 PDF",
-          files: [file]
-        });
-        $("status").textContent = "已打开系统分享菜单。可选择微信、文件、AirDrop、邮件等。";
-        return;
-      } catch (err) {
-        if (err && err.name === "AbortError") {
-          $("status").textContent = "已取消分享。";
-          return;
-        }
-        if (!wasCached) {
-          $("status").textContent = "PDF 已生成。请再点一次“分享 PDF（微信等）”打开系统分享菜单。";
-          alert("PDF 已经生成。当前浏览器在生成文件后没有保留分享权限，请再点一次“分享 PDF（微信等）”。");
-          return;
-        }
-      }
-    }
-
-    downloadBlob(blob, name);
-    $("mobilePrintHelp").classList.add("show");
-    $("status").textContent = "当前浏览器不支持直接分享 PDF，已改为下载文件。";
-  } catch (e) {
-    if (e.message !== "已取消生成 PDF。") alert(e.message);
-  }
+function sharePdf() {
+  // V1.2.1 改为“两步式”：PDF 必须先生成，分享按钮才能立即调用系统分享。
+  shareCachedPdf();
 }
 
 $("generateBtn").addEventListener("click", generate);
 $("regenBtn").addEventListener("click", generate);
 $("pdfBtn").addEventListener("click", exportPdf);
 $("shareBtn").addEventListener("click", sharePdf);
+$("downloadPdfBtn").addEventListener("click", downloadCachedPdf);
+$("shareReadyBtn").addEventListener("click", shareCachedPdf);
 $("printBtn").addEventListener("click", printOrSave);
 $("closeHelp").addEventListener("click", closeHelp);
 
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("./service-worker.js").catch(()=>{});
 }
+
+window.addEventListener("pagehide", () => { if (cachedPdfUrl) { try { URL.revokeObjectURL(cachedPdfUrl); } catch(e) {} } });
