@@ -14,7 +14,9 @@ function replaceOnce(source, from, to) {
   return source.slice(0, index) + to + source.slice(index + from.length);
 }
 
-let html = await readFile(new URL("index.html", root), "utf8");
+const readWebSource = async name => (await readFile(new URL(name, root), "utf8")).replaceAll("\r\n", "\n");
+
+let html = await readWebSource("index.html");
 for (const [from, to] of [
   ['<title>运算练习出题系统</title>', '<title>MathPractice Desktop V1.0.0</title>'],
   ['<link rel="manifest" href="manifest.json">', '<link rel="stylesheet" href="desktop.css">'],
@@ -37,7 +39,7 @@ for (const [from, to] of [
     + '<script src="app.js"></script>\n<script src="desktop.js"></script>']
 ]) html = replaceOnce(html, from, to);
 
-let js = await readFile(new URL("app.js", root), "utf8");
+let js = await readWebSource("app.js");
 js = replaceOnce(
   js,
   'if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {\n'
