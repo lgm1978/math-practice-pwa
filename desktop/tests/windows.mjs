@@ -39,7 +39,7 @@ async function start() {
 
   try {
     const endpoint = "http://127.0.0.1:" + port;
-    for (let tries = 0; tries < 80; tries++) {
+    for (let tries = 0; tries < 120; tries++) {
       if (app.exitCode !== null) throw new Error("MathPractice exited during startup.");
       const response = await fetch(endpoint + "/json/list", { signal: AbortSignal.timeout(1000) }).catch(() => null);
       if (response?.ok && (await response.json()).some(target => target.type === "page")) {
@@ -52,6 +52,10 @@ async function start() {
     }
     throw new Error("WebView2 did not expose the test session.");
   } catch (error) {
+    const diagnostics = await run("powershell.exe", ["-NoProfile", "-Command",
+      "Get-Process MathPractice,msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id,SessionId,ProcessName,MainWindowTitle"
+    ], { timeout: 5000 }).catch(() => null);
+    if (diagnostics?.stdout) console.error(diagnostics.stdout);
     app.kill();
     throw error;
   }

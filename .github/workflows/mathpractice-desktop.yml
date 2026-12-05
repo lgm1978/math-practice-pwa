@@ -74,5 +74,21 @@ jobs:
           name: MathPractice-Desktop-V1.0.0-Windows-x64
           path: ${{ env.PORTABLE_DIR }}/MathPractice.exe
           if-no-files-found: error
+      - name: Ensure Evergreen WebView2 is available on the Windows test runner
+        shell: pwsh
+        run: |
+          $runtime = @(
+            "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe"
+            "$env:LOCALAPPDATA\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe"
+          )
+          if (-not (Get-Item $runtime -ErrorAction SilentlyContinue)) {
+            $bootstrapper = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2124701' -OutFile $bootstrapper
+            $installer = Start-Process $bootstrapper -ArgumentList '/silent /install' -Wait -PassThru
+            if ($installer.ExitCode -ne 0) { throw "WebView2 setup exited with $($installer.ExitCode)" }
+          }
+          $installed = Get-Item $runtime -ErrorAction SilentlyContinue
+          if (-not $installed) { throw 'Could not locate the Evergreen WebView2 Runtime on the test runner' }
+          $installed | Select-Object -ExpandProperty FullName
       - name: Exercise the Windows executable from an isolated directory
         run: npm run test:windows
