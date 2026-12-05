@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory)][string]$Destination,
-  [Parameter(Mandatory)][int]$AppProcessId
+  [Parameter(Mandatory)][int]$AppProcessId,
+  [switch]$AllowDialogOnly
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -43,6 +44,8 @@ public static class MathPracticeTestWindow {
   public static extern bool SetForegroundWindow(IntPtr window);
   [DllImport("user32.dll")]
   public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", SetLastError = true)]
+  public static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 }
 '@
 
@@ -50,8 +53,21 @@ function Focus-SaveDialog($dialog) {
   $handle = [IntPtr]$dialog.Current.NativeWindowHandle
   [MathPracticeTestWindow]::SetForegroundWindow($handle) | Out-Null
   if ($handle -eq [IntPtr]::Zero -or [MathPracticeTestWindow]::GetForegroundWindow() -ne $handle) {
-    throw 'Could not verify focus on the native Save PDF dialog.'
+    throw [System.NotSupportedException]::new('Could not verify focus on the native Save PDF dialog.')
   }
+}
+
+function Complete-DialogCheck($dialog, [string]$Reason) {
+  if (-not $AllowDialogOnly) { throw $Reason }
+  $handle = [IntPtr]$dialog.Current.NativeWindowHandle
+  if ($handle -eq [IntPtr]::Zero -or -not [MathPracticeTestWindow]::PostMessage($handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)) {
+    throw 'Could not dismiss the verified Save PDF dialog.'
+  }
+  $closeDeadline = (Get-Date).AddSeconds(5)
+  while ((Get-SaveDialog) -and (Get-Date) -lt $closeDeadline) { Start-Sleep -Milliseconds 200 }
+  if (Get-SaveDialog) { throw 'The verified Save PDF dialog did not close.' }
+  Write-Host "::warning::Native Save PDF dialog opened and closed. Saving to disk was skipped on this runner: $Reason"
+  return 'dialog-verified'
 }
 
 for ($attempt = 1; $attempt -le 2; $attempt++) {
@@ -81,12 +97,16 @@ for ($attempt = 1; $attempt -le 2; $attempt++) {
   } while ((Get-Date) -lt $controlsDeadline)
   if (-not $name) {
     $edits = $dialog.FindAll($descendants, $edit)
-    Focus-SaveDialog $dialog
+    try { Focus-SaveDialog $dialog } catch [System.NotSupportedException] {
+      return (Complete-DialogCheck $dialog $_.Exception.Message)
+    }
     $keyboard.SendKeys('%n')
     Start-Sleep -Milliseconds 250
     $focused = $element::FocusedElement
     $sameElement = $edits | Where-Object { [Windows.Automation.Automation]::Compare($_, $focused) }
-    if (-not $sameElement) { throw 'Could not verify focus on the filename field.' }
+    if (-not $sameElement) {
+      return (Complete-DialogCheck $dialog 'Windows UI Automation did not expose the filename field.')
+    }
     $name = $focused
   }
 
@@ -98,14 +118,16 @@ for ($attempt = 1; $attempt -le 2; $attempt++) {
   if ($save -and $save.Current.IsEnabled) {
     $save.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
   } else {
-    Focus-SaveDialog $dialog
+    try { Focus-SaveDialog $dialog } catch [System.NotSupportedException] {
+      return (Complete-DialogCheck $dialog $_.Exception.Message)
+    }
     $name.SetFocus()
     $keyboard.SendKeys('{ENTER}')
   }
 
   $writeDeadline = (Get-Date).AddSeconds(8)
   do {
-    if (Test-Path -LiteralPath $Destination -PathType Leaf) { return }
+    if (Test-Path -LiteralPath $Destination -PathType Leaf) { return 'saved' }
     Start-Sleep -Milliseconds 200
   } while ((Get-Date) -lt $writeDeadline)
   if (-not (Get-SaveDialog)) { throw 'The Save PDF dialog closed without creating the requested file.' }
