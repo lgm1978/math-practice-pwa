@@ -1,6 +1,17 @@
 const $ = (id) => document.getElementById(id);
 
+const OPERATIONS = {
+  add: "加法",
+  sub: "减法",
+  mul: "乘法",
+  div: "除法",
+  rem: "余数除法",
+  decimal: "小数加减",
+  mixed: "混合运算"
+};
 const OP_SYMBOL = { add: "+", sub: "−", mul: "×", div: "÷" };
+const COMPACT_QUESTION_OPS = new Set(["rem", "decimal", "mixed"]);
+const WORK_BUTTONS = ["generateBtn", "regenBtn", "pdfBtn", "printBtn"];
 
 function randInt(min, max) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -32,67 +43,122 @@ function makeOne(op, maxN) {
     const q = randInt(1, maxQ);
     return [divisor * q, divisor, q];
   }
+  if (op === "rem") {
+    const b = randInt(2, Math.min(Math.floor(maxN / 2), Math.floor(Math.sqrt(maxN)) + 6));
+    const r = randInt(1, Math.floor((maxN - 1) / b));
+    const remainder = randInt(1, Math.min(b - 1, maxN - b * r));
+    return [b * r + remainder, b, r, remainder];
+  }
+  if (op === "decimal") {
+    const a = randInt(0, maxN * 10);
+    const subtract = Math.random() < 0.5;
+    const b = randInt(0, subtract ? a : maxN * 10 - a);
+    const symbol = subtract ? "−" : "+";
+    // 用整数表示十分位，格式化时保留一位小数。
+    return [a, b, subtract ? a - b : a + b, symbol];
+  }
+
+  const factor = randInt(2, 9);
+  const limit = Math.floor(maxN / factor);
+  switch (randInt(0, 3)) {
+    case 0: {
+      const sum = randInt(2, limit);
+      const a = randInt(1, sum - 1);
+      return [null, null, sum * factor, `(${a}+${sum - a})×${factor}`];
+    }
+    case 1: {
+      const difference = randInt(1, limit);
+      const b = randInt(1, maxN - difference);
+      return [null, null, difference * factor, `(${b + difference}−${b})×${factor}`];
+    }
+    case 2: {
+      const b = randInt(1, Math.floor((maxN - 1) / factor));
+      const a = randInt(1, maxN - b * factor);
+      return [null, null, a + b * factor, `${a}+${b}×${factor}`];
+    }
+    default: {
+      const b = randInt(1, limit);
+      const a = randInt(b * factor, maxN);
+      return [null, null, a - b * factor, `${a}−${b}×${factor}`];
+    }
+  }
 }
 
 function questionKey(q) {
-  let {op,a,b,r,blank} = q;
-  if (op === "add" || op === "mul") {
-    const x = Math.min(a,b), y = Math.max(a,b);
-    return [op,x,y,r,blank].join("|");
+  const {op, a, b, r, detail, blank} = q;
+  if (op === "add" || op === "mul" || (op === "decimal" && detail === "+")) {
+    let orderedBlank = blank;
+    if (blank < 3) {
+      if (a > b) orderedBlank = 3 - blank;
+      if (a === b) orderedBlank = 1;
+    }
+    return [op, Math.min(a, b), Math.max(a, b), r, detail, orderedBlank].join("|");
   }
-  return [op,a,b,r,blank].join("|");
+  return [op, a, b, r, detail, blank].join("|");
+}
+
+function questionBlank(op, a, b, fillRatio) {
+  if (op === "rem" || op === "mixed" || Math.random() >= fillRatio) return 3;
+  if (op === "mul") {
+    // 已知因数为 0 时，另一个因数不能由乘积唯一确定。
+    if (a === 0) return b === 0 ? 3 : 1;
+    if (b === 0) return 2;
+  }
+  return randInt(1, 2);
 }
 
 function generateSet(opts) {
-  const enabled = [];
-  for (const op of ["add","sub","mul","div"]) if (opts.enabled[op]) enabled.push(op);
-  if (!enabled.length) throw new Error("至少选择一种运算。");
-
-  let weighted = [];
-  enabled.forEach(op => {
-    const w = Math.max(0, opts.weights[op] || 0);
-    const copies = Math.max(1, Math.round(w));
-    for (let i=0;i<copies;i++) weighted.push(op);
-  });
-  if (!weighted.length) weighted = enabled.slice();
-
   const qs = [];
   const seen = new Set();
   let attempts = 0;
   while (qs.length < opts.count && attempts < opts.count * 600) {
     attempts++;
-    const op = weighted[randInt(0, weighted.length-1)];
-    const [a,b,r] = makeOne(op, opts.maxN);
-    const blank = Math.random() < opts.fillRatio ? (Math.random()<0.5 ? 1 : 2) : 3;
-    const q = {op,a,b,r,blank};
-    const key = questionKey(q);
-    if (opts.noRepeat && seen.has(key)) continue;
-    seen.add(key);
+    const choice = Math.random() * opts.totalWeight;
+    const {op} = opts.weightedOps.find(({limit}) => choice < limit)
+      || opts.weightedOps[opts.weightedOps.length - 1];
+    const [a, b, r, detail] = makeOne(op, opts.maxN);
+    const q = {op, a, b, r, detail, blank: questionBlank(op, a, b, opts.fillRatio)};
+    if (opts.noRepeat) {
+      const key = questionKey(q);
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
     qs.push(q);
   }
   if (qs.length < opts.count) {
-    throw new Error(`当前条件下只能生成 ${qs.length} 道不重复题目，请减少题数或提高数值范围。`);
+    throw new Error("未能凑齐本套不重复题目。请减少题数、提高数值范围或增加题型。");
   }
   return qs;
 }
 
 function qText(q, answers=false) {
-  let a = String(q.a), b = String(q.b), r = String(q.r);
+  if (q.op === "rem") {
+    return `${q.a}÷${q.b} = ${answers ? q.r : "___"} 余 ${answers ? q.detail : "___"}`;
+  }
+  if (q.op === "mixed") return `${q.detail} = ${answers ? q.r : "____"}`;
+
+  const decimal = q.op === "decimal";
+  const format = value => decimal ? (value / 10).toFixed(1) : String(value);
+  let a = format(q.a), b = format(q.b), r = format(q.r);
   if (!answers) {
     if (q.blank === 1) a = "(\u00a0\u00a0)";
     else if (q.blank === 2) b = "(\u00a0\u00a0)";
     else r = "____";
   }
-  return `${a} ${OP_SYMBOL[q.op]} ${b} = ${r}`;
+  return `${a} ${decimal ? q.detail : OP_SYMBOL[q.op]} ${b} = ${r}`;
 }
 
 function stats(qs) {
-  const s = {add:[0,0],sub:[0,0],mul:[0,0],div:[0,0]};
-  qs.forEach(q => {
-    s[q.op][0]++;
-    if (q.blank === 1 || q.blank === 2) s[q.op][1]++;
+  const counts = {};
+  qs.forEach(({op, blank}) => {
+    const count = counts[op] || (counts[op] = {total: 0, fill: 0});
+    count.total++;
+    if (blank < 3) count.fill++;
   });
-  return `加法：${s.add[0]}(${s.add[1]})题　减法：${s.sub[0]}(${s.sub[1]})题　乘法：${s.mul[0]}(${s.mul[1]})题　除法：${s.div[0]}(${s.div[1]})题`;
+  return Object.entries(OPERATIONS)
+    .filter(([op]) => counts[op])
+    .map(([op, name]) => `${name} ${counts[op].total}(${counts[op].fill})题`)
+    .join("　");
 }
 
 function renderPage(qs, setNo, totalSets, answers=false) {
@@ -114,7 +180,7 @@ function renderPage(qs, setNo, totalSets, answers=false) {
   grid.className = "qgrid";
   qs.forEach(q => {
     const item = document.createElement("div");
-    item.className = "q";
+    item.className = COMPACT_QUESTION_OPS.has(q.op) ? "q q-compact" : "q";
     item.textContent = qText(q, answers);
     grid.appendChild(item);
   });
@@ -152,28 +218,42 @@ function invalidatePdfCache() {
 }
 
 function collectOptions() {
-  const enabled = {};
-  const weights = {};
-  for (const op of ["add","sub","mul","div"]) {
-    enabled[op] = $(`op-${op}`).checked;
-    weights[op] = Number($(`w-${op}`).value || 0);
+  const weightedOps = [];
+  let totalWeight = 0;
+  for (const [op, name] of Object.entries(OPERATIONS)) {
+    if (!$(`op-${op}`).checked) continue;
+    const input = $(`w-${op}`);
+    if (!input.validity.valid) throw new Error(`${name}占比应在 0–100% 之间。`);
+    const weight = Number(input.value);
+    if (weight > 0) {
+      totalWeight += weight;
+      weightedOps.push({op, limit: totalWeight});
+    }
   }
+  if (!weightedOps.length) throw new Error("请至少勾选一种题型，并为它设置大于 0% 的占比。");
+
+  const fillInput = $("fillRatio");
+  if (!fillInput.validity.valid) throw new Error("填空比例应在 0–100% 之间。");
   return {
-    enabled,
-    weights,
+    weightedOps,
+    totalWeight,
     maxN: Number($("maxN").value),
     count: Number($("count").value),
     setCount: Number($("setCount").value),
-    fillRatio: Number($("fillRatio").value)/100,
+    fillRatio: Number(fillInput.value) / 100,
     noRepeat: $("noRepeat").checked,
     answers: $("answers").checked
   };
 }
 
+function setBusy(busy) {
+  for (const id of WORK_BUTTONS) $(id).disabled = busy;
+}
+
 async function generate() {
+  setBusy(true);
   try {
     const opts = collectOptions();
-    if (opts.fillRatio < 0 || opts.fillRatio > 1) throw new Error("填空比例应在0–100%之间。");
 
     if (opts.setCount >= 50 && isMobile()) {
       const ok = confirm(`你选择了 ${opts.setCount} 套。手机一次生成大量页面可能较慢，建议在电脑上生成。仍要继续吗？`);
@@ -185,17 +265,15 @@ async function generate() {
     }
 
     const out = $("output");
-    out.innerHTML = "";
-    lastSets = [];
-    lastOptions = opts;
-    invalidatePdfCache();
+    const sets = [];
+    const pages = document.createDocumentFragment();
     $("status").textContent = "正在生成，请稍候……";
 
     for (let i=0;i<opts.setCount;i++) {
       const qs = generateSet(opts);
-      lastSets.push(qs);
-      out.appendChild(renderPage(qs, i+1, opts.setCount, false));
-      if (opts.answers) out.appendChild(renderPage(qs, i+1, opts.setCount, true));
+      sets.push(qs);
+      pages.appendChild(renderPage(qs, i+1, opts.setCount, false));
+      if (opts.answers) pages.appendChild(renderPage(qs, i+1, opts.setCount, true));
 
       if (i % 5 === 4) {
         $("status").textContent = `正在生成：${i+1}/${opts.setCount} 套`;
@@ -203,11 +281,16 @@ async function generate() {
       }
     }
 
-    $("status").textContent = `已生成 ${opts.setCount} 套，共 ${opts.count * opts.setCount} 道题。每次生成都会重新随机出题。`;
+    out.replaceChildren(pages);
+    lastSets = sets;
+    lastOptions = opts;
+    invalidatePdfCache();
+    $("status").textContent = `已生成 ${opts.setCount} 套，共 ${opts.count * opts.setCount} 道题。`;
     out.scrollIntoView({behavior:"smooth", block:"start"});
   } catch (e) {
-    alert(e.message);
-    $("status").textContent = "生成失败";
+    $("status").textContent = `生成失败。 ${e.message}`;
+  } finally {
+    setBusy(false);
   }
 }
 
@@ -298,9 +381,6 @@ function drawPdfPage(canvas, qs, setNo, totalSets, answers=false) {
   const usableW = W - left - right;
   const colW = (usableW - 3*gap) / 4;
   const rowH = gridHeight / 25;
-  const qPx = 13 * DPI / 72;
-
-  ctx.font = `${qPx}px ${serif}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "middle";
 
@@ -310,7 +390,9 @@ function drawPdfPage(canvas, qs, setNo, totalSets, answers=false) {
     if (col > 3) return;
     const x = left + col * (colW + gap);
     const y = gridTop + row * rowH + rowH/2;
-    ctx.fillText(qText(q, answers), x, y);
+    const fontSize = COMPACT_QUESTION_OPS.has(q.op) ? 11 : 13;
+    ctx.font = `${fontSize * DPI / 72}px ${serif}`;
+    ctx.fillText(qText(q, answers), x, y, colW);
   });
 
   // 底部统计
@@ -318,7 +400,7 @@ function drawPdfPage(canvas, qs, setNo, totalSets, answers=false) {
   ctx.font = `${statsPx}px ${serif}`;
   ctx.textAlign = "left";
   ctx.textBaseline = "bottom";
-  ctx.fillText(stats(qs), left, H - 7*MM);
+  ctx.fillText(stats(qs), left, H - 7*MM, usableW);
 
   return {width:W, height:H};
 }
@@ -462,7 +544,7 @@ async function storePdfAtSameOrigin(blob, name) {
   if (!("caches" in window) || !("serviceWorker" in navigator)) return "";
 
   try {
-    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) return "";
     const safeName = encodeURIComponent(name);
     const url = appBaseUrl() + "generated-pdf/" + safeName;
     const cache = await caches.open("math-practice-generated-pdf-v1");
@@ -517,10 +599,15 @@ function downloadCachedPdf() {
   if (isWeChatBrowser()) {
     $("browserHint").textContent = "微信内置浏览器常会阻止 PDF 下载。请点右上角“…”→“在浏览器打开”，再试下载。";
   }
-  const url = cachedHttpPdfUrl || ensurePdfUrl();
   const a = document.createElement("a");
-  a.href = url;
-  a.download = cachedPdfName;
+  if (cachedHttpPdfUrl) {
+    // 通过普通导航交给 Service Worker 返回附件。Chromium 的 download
+    // 属性会让同站点下载绕过 Service Worker 并访问实际服务器。
+    a.href = cachedHttpPdfUrl + "?download=1";
+  } else {
+    a.href = ensurePdfUrl();
+    a.download = cachedPdfName;
+  }
   a.rel = "noopener";
   document.body.appendChild(a);
   a.click();
@@ -575,13 +662,16 @@ function shareCachedPdf() {
 }
 
 async function exportPdf() {
+  setBusy(true);
   try {
     $("status").textContent = "正在准备 PDF……";
     await makePdfBlob();
     $("status").textContent = `PDF 已生成：${cachedPdfName}`;
     $("pdfReady").scrollIntoView({behavior:"smooth", block:"center"});
   } catch (e) {
-    if (e.message !== "已取消生成 PDF。") alert(e.message);
+    $("status").textContent = e.message;
+  } finally {
+    setBusy(false);
   }
 }
 
@@ -598,6 +688,13 @@ $("downloadPdfBtn").addEventListener("click", downloadCachedPdf);
 $("shareReadyBtn").addEventListener("click", shareCachedPdf);
 $("printBtn").addEventListener("click", printOrSave);
 $("closeHelp").addEventListener("click", closeHelp);
+
+for (const op of Object.keys(OPERATIONS)) {
+  const toggle = $(`op-${op}`);
+  const weight = $(`w-${op}`);
+  toggle.addEventListener("change", () => { weight.disabled = !toggle.checked; });
+  weight.disabled = !toggle.checked;
+}
 
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("./service-worker.js").catch(()=>{});
