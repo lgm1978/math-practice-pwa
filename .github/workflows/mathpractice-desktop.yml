@@ -1,0 +1,99 @@
+name: MathPractice Desktop Windows
+
+on:
+  push:
+    branches: [desktop/tauri-single-exe-v1.0]
+    paths: [desktop/**, .github/workflows/mathpractice-desktop.yml]
+  pull_request:
+    paths: [desktop/**, .github/workflows/mathpractice-desktop.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install Rust MSVC target
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add x86_64-pc-windows-msvc
+      - name: Install Node dependencies
+        run: npm ci
+      - name: Build Tauri executable without an installer
+        run: npm run build:windows -- -- --locked
+      - name: Verify and stage the single executable
+        shell: pwsh
+        run: |
+          $exe = Get-Item src-tauri/target/x86_64-pc-windows-msvc/release/MathPractice.exe
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $dumpbin = Get-ChildItem "$vs\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $dumpbin) { throw 'Could not find dumpbin.exe' }
+          $imports = & $dumpbin.FullName /dependents $exe.FullName | Out-String
+          if ($LASTEXITCODE -ne 0) { throw 'PE import inspection failed' }
+          $imports
+          $libs = [regex]::Matches($imports, '(?im)^\s+([\w.-]+\.dll)\s*$')
+          if (-not $libs.Count) { throw 'No PE imports could be inspected' }
+          foreach ($lib in $libs) {
+            $name = $lib.Groups[1].Value
+            if ($name -match '^(webview2loader|vcruntime|msvcp\d)' -or
+                ($name -notmatch '^(api|ext)-ms-win-' -and -not (Test-Path "$env:WINDIR\System32\$name"))) {
+              throw "Unexpected Windows PE import: $name"
+            }
+          }
+          $manifestBytes = [IO.File]::ReadAllBytes($exe.FullName)
+          if (-not [Text.Encoding]::UTF8.GetString($manifestBytes).Contains('asInvoker')) {
+            throw 'Executable does not declare asInvoker'
+          }
+          $stage = Join-Path $env:RUNNER_TEMP 'MathPractice-portable'
+          New-Item -ItemType Directory $stage | Out-Null
+          Copy-Item $exe.FullName $stage
+          $hash = (Get-FileHash (Join-Path $stage 'MathPractice.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
+          "PORTABLE_DIR=$stage" >> $env:GITHUB_ENV
+          "### MathPractice.exe" >> $env:GITHUB_STEP_SUMMARY
+          "- Size: $($exe.Length) bytes" >> $env:GITHUB_STEP_SUMMARY
+          "- SHA256: $hash" >> $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MathPractice-Desktop-V1.0.0-Windows-x64
+          path: ${{ env.PORTABLE_DIR }}/MathPractice.exe
+          if-no-files-found: error
+      - name: Ensure Evergreen WebView2 is available on the Windows test runner
+        shell: pwsh
+        run: |
+          $runtime = @(
+            "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe"
+            "$env:LOCALAPPDATA\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe"
+          )
+          if (-not (Get-Item $runtime -ErrorAction SilentlyContinue)) {
+            $bootstrapper = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/?linkid=2124701' -OutFile $bootstrapper
+            $installer = Start-Process $bootstrapper -ArgumentList '/silent /install' -Wait -PassThru
+            if ($installer.ExitCode -ne 0) { throw "WebView2 setup exited with $($installer.ExitCode)" }
+          }
+          $installed = Get-Item $runtime -ErrorAction SilentlyContinue
+          if (-not $installed) { throw 'Could not locate the Evergreen WebView2 Runtime on the test runner' }
+          $installed | Select-Object -ExpandProperty FullName
+      - name: Launch, generate and save from an isolated EXE using Windows UI Automation
+        shell: powershell
+        run: ./tests/native-smoke.ps1 -PortableDir $env:PORTABLE_DIR
+      - name: Exercise detailed WebView2 checks over CDP
+        if: success()
+        continue-on-error: true
+        run: npm run test:windows
