@@ -91,7 +91,7 @@ jobs:
           if (-not $installed) { throw 'Could not locate the Evergreen WebView2 Runtime on the test runner' }
           $installed | Select-Object -ExpandProperty FullName
       - name: Launch, generate and save from an isolated EXE using Windows UI Automation
-        shell: pwsh
+        shell: powershell
         run: ./tests/native-smoke.ps1 -PortableDir $env:PORTABLE_DIR
       - name: Exercise detailed WebView2 checks over CDP
         if: success()

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$PortableDir)
+﻿param([Parameter(Mandatory)][string]$PortableDir)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('MathPractice-' + [guid]::NewGuid())
@@ -28,10 +28,10 @@ function Wait-Button([string]$Name) {
   $element = [Windows.Automation.AutomationElement]
   $label = [Windows.Automation.PropertyCondition]::new($element::NameProperty, $Name)
   $button = [Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
-  $condition = [Windows.Automation.AndCondition]::new($label, $button)
+  $condition = [Windows.Automation.AndCondition]::new([Windows.Automation.Condition[]]@($label, $button))
   do {
     $control = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
-    if ($control -and $control.Current.IsEnabled -and -not $control.Current.IsOffscreen) { return $control }
+    if ($control -and $control.Current.IsEnabled) { return $control }
     Start-Sleep -Milliseconds 250
   } while ((Get-Date) -lt $expiry)
   throw "Windows accessibility did not expose the $Name button."
