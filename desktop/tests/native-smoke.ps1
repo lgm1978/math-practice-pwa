@@ -46,8 +46,10 @@ try {
   $window = Wait-Window
   Write-Host 'The copied EXE opened its desktop window.'
   Invoke-Button '生成试题'
+  Write-Host 'The worksheet generation button responded.'
   Invoke-Button '生成 PDF'
   Invoke-Button '另存为 PDF'
+  Write-Host 'The application received the native save action.'
   & "$PSScriptRoot\save-dialog.ps1" -Destination $saved
   $expiry = (Get-Date).AddSeconds(12)
   while (-not (Test-Path $saved) -and (Get-Date) -lt $expiry) { Start-Sleep -Milliseconds 250 }
@@ -56,6 +58,9 @@ try {
     throw 'The native save did not produce an A4 worksheet and answer page.'
   }
   Write-Host 'The Windows Save dialog wrote a two-page A4 PDF.'
+} catch {
+  Write-Host "Windows smoke test failed: $($_.Exception.Message)"
+  throw
 } finally {
   $process.Refresh()
   if (-not $process.HasExited) {
