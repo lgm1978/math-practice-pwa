@@ -1,8 +1,9 @@
-const CACHE = "math-practice-pwa-v1-2-2";
+const CACHE = "math-practice-pwa-v1-3-0";
+const PDF_CACHE = "math-practice-generated-pdf-v1";
 const ASSETS = [
   "./",
   "./index.html",
-  "./app.js",
+  "./app.js?v=1.3.0",
   "./manifest.json",
   "./icon-192.png",
   "./icon-512.png"
@@ -15,9 +16,12 @@ self.addEventListener("install", event => {
 
 self.addEventListener("activate", event => {
   event.waitUntil(
-    caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    caches.keys()
+      .then(keys => Promise.all(keys
+        .filter(key => key.startsWith("math-practice-pwa-v") && key !== CACHE)
+        .map(key => caches.delete(key))))
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", event => {
@@ -25,12 +29,21 @@ self.addEventListener("fetch", event => {
 
   // 生成的 PDF 并不存在于 GitHub 服务器，而是保存在浏览器 Cache Storage。
   // 对同站点 /generated-pdf/ 请求，直接从缓存返回。
-  if (new URL(event.request.url).pathname.includes("/generated-pdf/")) {
-    event.respondWith(
-      caches.match(event.request).then(resp =>
-        resp || new Response("PDF not found", {status:404, headers:{"Content-Type":"text/plain; charset=utf-8"}})
-      )
-    );
+  const pdfBase = new URL("./generated-pdf/", self.registration.scope).href;
+  if (event.request.url.startsWith(pdfBase)) {
+    const pdfUrl = new URL(event.request.url);
+    const download = pdfUrl.searchParams.get("download") === "1";
+    pdfUrl.search = "";
+    event.respondWith(caches.match(pdfUrl.href, {cacheName: PDF_CACHE}).then(resp => {
+      if (!resp) {
+        return new Response("PDF not found", {status:404, headers:{"Content-Type":"text/plain; charset=utf-8"}});
+      }
+      if (!download) return resp;
+      const headers = new Headers(resp.headers);
+      const disposition = headers.get("Content-Disposition");
+      headers.set("Content-Disposition", disposition.replace(/^inline/, "attachment"));
+      return new Response(resp.body, {headers});
+    }));
     return;
   }
 
@@ -39,17 +52,19 @@ self.addEventListener("fetch", event => {
     event.respondWith(
       fetch(event.request)
         .then(resp => {
-          const copy = resp.clone();
-          caches.open(CACHE).then(cache => cache.put("./index.html", copy));
+          if (resp.ok && resp.url === self.registration.scope) {
+            const copy = resp.clone();
+            caches.open(CACHE).then(cache => cache.put("./index.html", copy)).catch(() => {});
+          }
           return resp;
         })
-        .catch(() => caches.match("./index.html"))
+        .catch(() => caches.match("./index.html", {cacheName: CACHE}))
     );
     return;
   }
 
   event.respondWith(
-    caches.match(event.request).then(hit =>
+    caches.match(event.request, {cacheName: CACHE}).then(hit =>
       hit || fetch(event.request).then(resp => {
         const copy = resp.clone();
         caches.open(CACHE).then(cache => cache.put(event.request, copy));
