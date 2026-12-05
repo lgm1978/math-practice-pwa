@@ -1,0 +1,16 @@
+{
+  "name": "mathpractice-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare:assets": "node prepare.mjs",
+    "build:windows": "tauri build --no-bundle --target x86_64-pc-windows-msvc",
+    "test:browser": "node tests/browser.mjs",
+    "test:windows": "node tests/windows.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0",
+    "playwright-core": "1.65.2"
+  }
+}

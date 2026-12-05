@@ -1,0 +1,22 @@
+[package]
+name = "mathpractice"
+version = "1.0.0"
+description = "MathPractice Desktop"
+edition = "2021"
+
+[[bin]]
+name = "MathPractice"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = "2.8.0"
+
+[dependencies]
+tauri = "2.13.0"
+tauri-plugin-dialog = "2.9.0"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[profile.release]
+strip = true

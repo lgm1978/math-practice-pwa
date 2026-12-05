@@ -1,0 +1,33 @@
+#customCountRow[hidden] { display:none; }
+#customCount { width:85px; }
+#pdfPreview {
+  width:min(840px, 94vw);
+  max-height:90vh;
+  padding:0;
+  border:1px solid #bbb;
+  border-radius:8px;
+  background:#eee;
+}
+#pdfPreview::backdrop { background:rgba(0,0,0,.45); }
+.preview-bar {
+  position:sticky;
+  top:0;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:10px 16px;
+  background:#fff;
+  border-bottom:1px solid #ccc;
+}
+#pdfPreviewPages { padding:12px; }
+#pdfPreviewPages img {
+  display:block;
+  width:100%;
+  height:auto;
+  margin:0 auto 10px;
+  background:#fff;
+}
+@media print {
+  #pdfPreview { display:none !important; }
+}
