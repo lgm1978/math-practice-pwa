@@ -26,10 +26,33 @@ if (-not $dialog) { throw 'The native Save PDF dialog did not appear.' }
 
 $edit = [Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, [Windows.Automation.ControlType]::Edit)
 $fileNameHost = [Windows.Automation.PropertyCondition]::new($element::AutomationIdProperty, 'FileNameControlHost')
+$editId = [Windows.Automation.PropertyCondition]::new($element::AutomationIdProperty, '1001')
+$fileNameEdit = [Windows.Automation.AndCondition]::new([Windows.Automation.Condition[]]@($editId, $edit))
 $buttonId = [Windows.Automation.PropertyCondition]::new($element::AutomationIdProperty, '1')
 $button = [Windows.Automation.PropertyCondition]::new($element::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
 $saveCondition = [Windows.Automation.AndCondition]::new([Windows.Automation.Condition[]]@($buttonId, $button))
+$saveLabel = [Windows.Automation.PropertyCondition]::new($element::NameProperty, 'Save')
+$saveByLabel = [Windows.Automation.AndCondition]::new([Windows.Automation.Condition[]]@($saveLabel, $button))
 $valuePattern = [Windows.Automation.ValuePattern]::Pattern
+$keyboard = New-Object -ComObject WScript.Shell
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class MathPracticeTestWindow {
+  [DllImport("user32.dll")]
+  public static extern bool SetForegroundWindow(IntPtr window);
+  [DllImport("user32.dll")]
+  public static extern IntPtr GetForegroundWindow();
+}
+'@
+
+function Focus-SaveDialog($dialog) {
+  $handle = [IntPtr]$dialog.Current.NativeWindowHandle
+  [MathPracticeTestWindow]::SetForegroundWindow($handle) | Out-Null
+  if ($handle -eq [IntPtr]::Zero -or [MathPracticeTestWindow]::GetForegroundWindow() -ne $handle) {
+    throw 'Could not verify focus on the native Save PDF dialog.'
+  }
+}
 
 for ($attempt = 1; $attempt -le 2; $attempt++) {
   $controlsDeadline = (Get-Date).AddSeconds(8)
@@ -39,29 +62,46 @@ for ($attempt = 1; $attempt -le 2; $attempt++) {
     if ($dialog) {
       $fileName = $dialog.FindFirst($descendants, $fileNameHost)
       if ($fileName) { $name = $fileName.FindFirst($descendants, $edit) }
+      if (-not $name) { $name = $dialog.FindFirst($descendants, $fileNameEdit) }
       if (-not $name) {
         foreach ($candidate in $dialog.FindAll($descendants, $edit)) {
           $candidateValue = $null
           if ($candidate.TryGetCurrentPattern($valuePattern, [ref]$candidateValue) -and
-              $candidateValue.Current.Value -like '*.pdf') {
+              ($candidate.Current.Name -like 'File name*' -or $candidateValue.Current.Value -like '*.pdf')) {
             $name = $candidate
             break
           }
         }
       }
       $save = $dialog.FindFirst($descendants, $saveCondition)
-      if ($name -and $save -and $name.Current.IsEnabled -and $save.Current.IsEnabled) { break }
+      if (-not $save) { $save = $dialog.FindFirst($descendants, $saveByLabel) }
+      if ($name -and $name.Current.IsEnabled) { break }
     }
     Start-Sleep -Milliseconds 200
   } while ((Get-Date) -lt $controlsDeadline)
-  if (-not $name -or -not $save) { throw 'Could not identify the filename field and Save button.' }
+  if (-not $name) {
+    $edits = $dialog.FindAll($descendants, $edit)
+    Focus-SaveDialog $dialog
+    $keyboard.SendKeys('%n')
+    Start-Sleep -Milliseconds 250
+    $focused = $element::FocusedElement
+    $sameElement = $edits | Where-Object { [Windows.Automation.Automation]::Compare($_, $focused) }
+    if (-not $sameElement) { throw 'Could not verify focus on the filename field.' }
+    $name = $focused
+  }
 
   $name.SetFocus()
   $value = $name.GetCurrentPattern($valuePattern)
   $value.SetValue($Destination)
   if ($value.Current.Value -cne $Destination) { throw 'The Save PDF dialog did not accept the requested path.' }
   Write-Host "Native Save PDF: the filename field accepted the requested path (attempt $attempt)."
-  $save.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+  if ($save -and $save.Current.IsEnabled) {
+    $save.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+  } else {
+    Focus-SaveDialog $dialog
+    $name.SetFocus()
+    $keyboard.SendKeys('{ENTER}')
+  }
 
   $writeDeadline = (Get-Date).AddSeconds(8)
   do {
