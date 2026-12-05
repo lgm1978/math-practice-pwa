@@ -9,6 +9,7 @@ $saved = Join-Path $directory 'worksheet.pdf'
 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $directory 'WebView2'
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--force-renderer-accessibility --disable-background-networking --host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE tauri.localhost, EXCLUDE ipc.localhost"'
 $process = Start-Process -FilePath $exe -WorkingDirectory $moved.FullName -PassThru
+$testFailed = $false
 
 function Wait-Window {
   $expiry = (Get-Date).AddSeconds(20)
@@ -50,15 +51,21 @@ try {
   Invoke-Button '生成 PDF'
   Invoke-Button '另存为 PDF'
   Write-Host 'The application received the native save action.'
-  & "$PSScriptRoot\save-dialog.ps1" -Destination $saved
-  $expiry = (Get-Date).AddSeconds(12)
-  while (-not (Test-Path $saved) -and (Get-Date) -lt $expiry) { Start-Sleep -Milliseconds 250 }
-  $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($saved))
-  if (-not $text.StartsWith('%PDF-') -or [regex]::Matches($text, '/MediaBox \[0 0 595\.28 841\.89\]').Count -ne 2) {
+  & "$PSScriptRoot\save-dialog.ps1" -Destination $saved -AppProcessId $process.Id
+  $expiry = (Get-Date).AddSeconds(5)
+  do {
+    # Rust may still be writing when the file first becomes visible.
+    $text = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($saved))
+    if ($text.TrimEnd().EndsWith('%%EOF')) { break }
+    Start-Sleep -Milliseconds 200
+  } while ((Get-Date) -lt $expiry)
+  if (-not $text.StartsWith('%PDF-') -or -not $text.TrimEnd().EndsWith('%%EOF') -or
+      [regex]::Matches($text, '/MediaBox \[0 0 595\.28 841\.89\]').Count -ne 2) {
     throw 'The native save did not produce an A4 worksheet and answer page.'
   }
   Write-Host 'The Windows Save dialog wrote a two-page A4 PDF.'
 } catch {
+  $testFailed = $true
   Write-Host "Windows smoke test failed: $($_.Exception.Message)"
   throw
 } finally {
@@ -68,7 +75,8 @@ try {
       Write-Host 'The application closed normally.'
     } else {
       $process.Kill()
-      throw 'The application could not be closed normally.'
+      if (-not $testFailed) { throw 'The application could not be closed normally.' }
+      Write-Warning 'The application was terminated after the smoke test failed.'
     }
   }
 }

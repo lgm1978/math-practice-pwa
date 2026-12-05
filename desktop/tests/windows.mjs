@@ -106,8 +106,9 @@ try {
   await checkPdfPreview(page);
 
   const save = run("powershell.exe", ["-NoProfile", "-File",
-    fileURLToPath(new URL("./save-dialog.ps1", import.meta.url)), "-Destination", output
-  ], { timeout: 35000 });
+    fileURLToPath(new URL("./save-dialog.ps1", import.meta.url)), "-Destination", output,
+    "-AppProcessId", String(session.app.pid)
+  ], { timeout: 65000 });
   await Promise.all([save, page.locator("#downloadPdfBtn").click()]);
   await page.locator("#status").filter({ hasText: "PDF 已保存" }).waitFor();
   const pdf = await readFile(output);
