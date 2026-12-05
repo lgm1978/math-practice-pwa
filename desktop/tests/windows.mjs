@@ -11,6 +11,8 @@ import { chromium } from "playwright-core";
 import { checkPdfPreview, checkTwoA4Pages, generate, ops, selectOperation } from "./checks.mjs";
 
 assert.equal(process.platform, "win32", "This test requires Windows with WebView2.");
+// Embedded Chromium may advertise the WebView as an "other" CDP target.
+process.env.PW_CHROMIUM_ATTACH_TO_OTHER = "1";
 const run = promisify(execFile);
 const source = resolve(process.env.PORTABLE_DIR || "src-tauri/target/x86_64-pc-windows-msvc/release", "MathPractice.exe");
 const work = await mkdtemp(resolve(tmpdir(), "MathPractice-"));
@@ -31,7 +33,7 @@ async function start() {
       ...process.env,
       WEBVIEW2_USER_DATA_FOLDER: resolve(work, "WebView2 data"),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
-        "--remote-debugging-port=" + port + " --disable-background-networking " +
+        "--remote-debugging-port=" + port + " --remote-debugging-address=127.0.0.1 --disable-background-networking " +
         '--host-resolver-rules="MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE tauri.localhost, EXCLUDE ipc.localhost"'
     },
     stdio: "ignore"
@@ -39,21 +41,26 @@ async function start() {
 
   try {
     const endpoint = "http://127.0.0.1:" + port;
+    let observedTargets = [];
     for (let tries = 0; tries < 120; tries++) {
       if (app.exitCode !== null) throw new Error("MathPractice exited during startup.");
       const response = await fetch(endpoint + "/json/list", { signal: AbortSignal.timeout(1000) }).catch(() => null);
-      if (response?.ok && (await response.json()).some(target => target.type === "page")) {
+      if (response?.ok) observedTargets = await response.json();
+      if (observedTargets.some(target => ["page", "other"].includes(target.type))) {
         const browser = await chromium.connectOverCDP(endpoint, { timeout: 10000 });
-        const page = browser.contexts()[0].pages()[0];
+        const context = browser.contexts()[0];
+        const page = context.pages()[0] ?? await context.waitForEvent("page", { timeout: 10000 });
         await page.locator(".version").filter({ hasText: "Desktop V1.0.0" }).waitFor({ timeout: 10000 });
         return { app, browser, page };
       }
       await setTimeout(250);
     }
-    throw new Error("WebView2 did not expose the test session.");
+    throw new Error("WebView2 did not expose the test session. Targets: " +
+      JSON.stringify(observedTargets.map(({ type, url }) => ({ type, url }))));
   } catch (error) {
     const diagnostics = await run("powershell.exe", ["-NoProfile", "-Command",
-      "Get-Process MathPractice,msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id,SessionId,ProcessName,MainWindowTitle"
+      "Get-Process MathPractice,msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Id,SessionId,ProcessName,MainWindowTitle; " +
+      "Get-NetTCPConnection -LocalPort " + port + " -ErrorAction SilentlyContinue | Format-Table LocalAddress,State,OwningProcess"
     ], { timeout: 5000 }).catch(() => null);
     if (diagnostics?.stdout) console.error(diagnostics.stdout);
     app.kill();
