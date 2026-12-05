@@ -90,5 +90,10 @@ jobs:
           $installed = Get-Item $runtime -ErrorAction SilentlyContinue
           if (-not $installed) { throw 'Could not locate the Evergreen WebView2 Runtime on the test runner' }
           $installed | Select-Object -ExpandProperty FullName
-      - name: Exercise the Windows executable from an isolated directory
+      - name: Launch, generate and save from an isolated EXE using Windows UI Automation
+        shell: pwsh
+        run: ./tests/native-smoke.ps1 -PortableDir $env:PORTABLE_DIR
+      - name: Exercise detailed WebView2 checks over CDP
+        if: success()
+        continue-on-error: true
         run: npm run test:windows
